@@ -57,5 +57,5 @@ Script tự dựng hai PostgreSQL tạm, tạo dữ liệu giả, sao lưu, làm
 ## Đã kiểm và chưa kiểm
 
 - Đã chạy ngày 26/12/2026 trên Windows với PostgreSQL 17.12 chạy trực tiếp: migration, quyền hai tài khoản, công bố, sao lưu, khôi phục và bản build standalone.
-- Đã kiểm cú pháp Compose. **Chưa build image và chưa chạy container** vì máy phát triển không có WSL.
+- Đã kiểm cú pháp Compose và Dockerfile. Đã chạy container `db` trong một máy ảo Linux tạm: khởi động, `init.sql` và quyền của `migrator`, `runtime` đều đúng. **Chưa kiểm xong image `web` và `tools`**, chủ dự án sẽ làm sau. Máy phát triển chưa có WSL nên Docker Desktop không chạy.
 - Workflow `infra-check` chưa chạy trên GitHub.
