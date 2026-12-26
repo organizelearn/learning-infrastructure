@@ -1,0 +1,5 @@
+# Secrets and local data never leave the machine.
+.env
+*.log
+.DS_Store
+Thumbs.db

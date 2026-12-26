@@ -1,0 +1,86 @@
+# Study Hub on one machine: PostgreSQL 17, migrations, web app.
+# Copy .env.example to .env first. See docs/environments.md.
+name: study-hub
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://runtime:${STUDY_RUNTIME_PASSWORD:?Điền docker/.env}@db:5432/study
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Điền docker/.env}
+  BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+  STUDY_OWNER_ID: ${STUDY_OWNER_ID:-}
+  STUDY_TIMEZONE: Asia/Ho_Chi_Minh
+  STUDY_DB_LIMIT_MB: ${STUDY_DB_LIMIT_MB:-}
+  STUDY_FILES_LIMIT_MB: ${STUDY_FILES_LIMIT_MB:-}
+  STORAGE_DRIVER: local
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: study
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Điền docker/.env}
+      STUDY_MIGRATOR_PASSWORD: ${STUDY_MIGRATOR_PASSWORD:?Điền docker/.env}
+      STUDY_RUNTIME_PASSWORD: ${STUDY_RUNTIME_PASSWORD:?Điền docker/.env}
+    ports: ["127.0.0.1:${STUDY_DB_PORT:-5432}:5432"]
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # Over TCP: the temporary server that runs init.sql only listens on its socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "study"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build: &tools-build
+      context: ../../learning-platform
+      dockerfile: ../learning-infrastructure/docker/Dockerfile.platform
+      target: tools
+    image: study-hub-tools
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DIRECT_URL: postgresql://migrator:${STUDY_MIGRATOR_PASSWORD:?Điền docker/.env}@db:5432/study
+    volumes: ["./postgres/after-migrate.sql:/after-migrate.sql:ro"]
+    command: sh -c "npx prisma migrate deploy && npx prisma db execute --file /after-migrate.sql"
+    restart: "no"
+
+  web:
+    build:
+      context: ../../learning-platform
+      dockerfile: ../learning-infrastructure/docker/Dockerfile.platform
+      target: web
+    image: study-hub-web
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment: *app-env
+    ports: ["127.0.0.1:${STUDY_WEB_PORT:-3000}:3000"]
+    volumes: ["files:/app/.storage"]
+    read_only: true
+    tmpfs: ["/tmp", "/app/.next/cache:uid=1000,gid=1000"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
+  # docker compose run --rm tools npm run seed:account
+  tools:
+    profiles: ["tools"]
+    build: *tools-build
+    image: study-hub-tools
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *app-env
+      SEED_EMAIL: ${SEED_EMAIL:-}
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
+      STUDY_CONTENT_ROOT: /content
+    volumes:
+      - files:/app/.storage
+      - backup:/backup
+      - ../../kowledge-base:/content:ro
+
+volumes:
+  db:
+  files:
+  backup:

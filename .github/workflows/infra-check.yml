@@ -1,0 +1,53 @@
+name: Kiểm hạ tầng
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Throwaway values for this run only.
+      POSTGRES_PASSWORD: ci-postgres
+      STUDY_MIGRATOR_PASSWORD: ci-migrator
+      STUDY_RUNTIME_PASSWORD: ci-runtime
+      BETTER_AUTH_SECRET: ci-only-not-a-real-secret-0123456789
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Kiểm docker compose
+        run: docker compose -f docker/docker-compose.yml --profile tools config --quiet
+      - name: Kiểm cú pháp Dockerfile
+        run: |
+          mkdir -p "$RUNNER_TEMP/empty"
+          docker build --check -f docker/Dockerfile.platform "$RUNNER_TEMP/empty"
+      - name: Kiểm script
+        run: node --check scripts/rehearse-backup-restore.mjs
+      - name: Kiểm Markdown
+        run: npx --yes markdownlint-cli2@0.25.0
+      - name: Dựng PostgreSQL 17 và thử quyền hai tài khoản
+        run: |
+          docker compose -f docker/docker-compose.yml up -d --wait db
+          as() { docker compose -f docker/docker-compose.yml exec -T -e PGPASSWORD="$2" db psql -h 127.0.0.1 -U "$1" -d study -v ON_ERROR_STOP=1 -qAt -c "$3"; }
+          as migrator "$STUDY_MIGRATOR_PASSWORD" 'CREATE TABLE probe (id int)'
+          as runtime "$STUDY_RUNTIME_PASSWORD" 'INSERT INTO probe VALUES (1)'
+          test "$(as runtime "$STUDY_RUNTIME_PASSWORD" "SELECT unaccent('Tiếng Việt')")" = "Tieng Viet"
+          for sql in 'DROP TABLE probe' 'TRUNCATE probe' 'CREATE TABLE other (id int)' 'CREATE ROLE other'; do
+            if as runtime "$STUDY_RUNTIME_PASSWORD" "$sql"; then echo "runtime vẫn chạy được: $sql"; exit 1; fi
+          done
+      - name: Dọn
+        if: always()
+        run: docker compose -f docker/docker-compose.yml down -v

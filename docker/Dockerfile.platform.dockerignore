@@ -1,0 +1,16 @@
+# Personal data, secrets and local builds stay out of every layer.
+.git
+.github
+.storage
+.env*
+.next
+build
+coverage
+desktop
+lib/generated
+node_modules
+playwright-report
+test-results
+tests
+*.log
+*.tsbuildinfo

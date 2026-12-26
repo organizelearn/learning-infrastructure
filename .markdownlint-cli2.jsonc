@@ -1,0 +1,6 @@
+{
+  // Long Vietnamese paragraphs stay on one line. Tables may use any spacing.
+  "config": { "MD013": false, "MD060": false },
+  "globs": ["**/*.md"],
+  "ignores": ["node_modules"]
+}

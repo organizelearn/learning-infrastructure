@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+# Build context is the learning-platform folder:
+#   docker build -f docker/Dockerfile.platform -t study-hub ../learning-platform
+
+FROM node:24-bookworm-slim AS base
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+
+FROM base AS deps
+# openssl for the Prisma schema engine.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json prisma.config.ts ./
+COPY prisma ./prisma
+RUN npm ci --legacy-peer-deps
+
+# Migrations, seed, publish, export and restore. Not the image that faces the network.
+FROM deps AS tools
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/* \
+  && git config --system --add safe.directory /content
+COPY . .
+RUN mkdir -p .storage /backup && chown node:node .storage /backup
+USER node
+
+FROM deps AS build
+COPY . .
+RUN NEXT_OUTPUT_STANDALONE=1 npm run build
+
+FROM base AS web
+ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+COPY --from=build /app/public ./public
+RUN mkdir -p .storage && chown node:node .storage
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/manifest.webmanifest').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["node", "server.js"]

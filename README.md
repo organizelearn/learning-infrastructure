@@ -1,7 +1,61 @@
 # learning-infrastructure · Hạ tầng Study Hub
 
-**Chưa xác minh · 26/12/2026.** Tại `416c55b` repo chỉ có LICENSE và README với tiêu đề cũ frontEnd. Không có mã triển khai, CI hay bằng chứng môi trường hoạt động. Giao diện và server hiện ở [learning-platform](https://github.com/organizelearn/learning-platform/blob/main/README.md).
+**Một phần · 26/12/2026.** Repo giữ cách chạy Study Hub trên một máy, bài diễn tập sao lưu và khôi phục, bảng so sánh nhà cung cấp và mẫu biên bản phát hành. Chưa chọn nhà cung cấp, chưa cấp tài nguyên cloud, không bật thanh toán. Ứng dụng ở [learning-platform](https://github.com/organizelearn/learning-platform/blob/main/README.md), bài học ở [kowledge-base](https://github.com/organizelearn/kowledge-base/blob/main/README.md).
 
-Repo này dự kiến giữ quyết định môi trường, ranh giới quyền, hạn mức và bằng chứng phát hành. [Hồ sơ môi trường](docs/environments.md) nêu cách kiểm tra trước khi dùng dữ liệu thật. Mục tiêu là web độc lập laptop, cùng danh tính và PostgreSQL với Windows. Chưa chọn nhà cung cấp. Không bật thanh toán.
+| Nơi | Nội dung |
+| --- | --- |
+| [docker](docker/) | PostgreSQL 17, migration và web trong Docker Compose |
+| [scripts/rehearse-backup-restore.mjs](scripts/rehearse-backup-restore.mjs) | Diễn tập TC-03 và TC-17 trên hai máy chủ PostgreSQL tạm |
+| [evaluations](evaluations/) | [So sánh nhà cung cấp](evaluations/provider-matrix.md), [mẫu biên bản phát hành](evaluations/release-record-template.md), [biên bản diễn tập](evaluations/rehearsals/) |
+| [docs/environments.md](docs/environments.md) | Ranh giới môi trường, hạn mức và cách dừng khi gần hết |
 
-Bắt đầu từ [M0](https://github.com/organizelearn/learning-platform/blob/main/docs/delivery/roadmap.md), đối chiếu [phân quyền](https://github.com/organizelearn/learning-platform/blob/main/docs/architecture/security.md), [quy trình phát hành](https://github.com/organizelearn/learning-platform/blob/main/docs/engineering/deployment.md) và [runbook](https://github.com/organizelearn/learning-platform/blob/main/docs/operations/runbook.md). Chỉ chấp nhận khi thử từ chối sai chủ, restore và dừng quota đạt. [Kho nội dung](https://github.com/organizelearn/kowledge-base/blob/main/README.md) chỉ cấp bản Markdown đã duyệt. Cập nhật hướng dẫn khi thêm môi trường hoặc quy trình thực thi.
+Ba repo cần nằm cạnh nhau trong cùng một thư mục.
+
+## Chạy trên một máy
+
+Cần Docker có Compose v2. Trên Windows, Docker Desktop cần WSL.
+
+1. Chép `docker/.env.example` thành `docker/.env` và điền các chuỗi ngẫu nhiên.
+2. Chạy từ gốc repo này.
+
+   ```bash
+   docker compose -f docker/docker-compose.yml up -d --build
+   docker compose -f docker/docker-compose.yml run --rm tools npm run seed:account
+   ```
+
+3. Chép mã vừa in vào `STUDY_OWNER_ID`, xóa `SEED_PASSWORD`, rồi chạy lại `up -d`.
+4. Xem trước và công bố bài học đã duyệt. Kho bài phải commit hết.
+
+   ```bash
+   docker compose -f docker/docker-compose.yml run --rm tools npm run study:preview -- --scope content/languages/zh/hsk/01
+   docker compose -f docker/docker-compose.yml run --rm tools npm run study:publish -- --scope content/languages/zh/hsk/01 <mã lô>
+   ```
+
+5. Mở `http://localhost:3000`.
+
+Web và DB chỉ mở trên máy này. Để dùng từ máy khác, đặt HTTPS phía trước bằng Caddy hoặc `tailscale serve` và đổi `BETTER_AUTH_URL`. Không mở thẳng cổng 3000 hay 5432 ra mạng.
+
+Tài khoản `migrator` sở hữu bảng và chỉ dùng khi migration. Web dùng `runtime`, chỉ đọc ghi dòng, không sửa được cấu trúc.
+
+## Sao lưu
+
+```bash
+docker compose -f docker/docker-compose.yml run --rm tools npm run export -- /backup/2026-12-26
+```
+
+Bản sao nằm trong volume `backup`. Chép nó sang ổ khác, vì cùng một ổ thì không phải bản sao dự phòng. Lệnh `npm run restore` chỉ ghi vào kho trống đã có chủ.
+
+## Diễn tập
+
+```bash
+npm --prefix ../learning-platform ci --legacy-peer-deps
+node scripts/rehearse-backup-restore.mjs
+```
+
+Script tự dựng hai PostgreSQL tạm, tạo dữ liệu giả, sao lưu, làm hỏng thử, khôi phục, so từng dòng, phát lại lượt học rồi xóa sạch. Nó không nhận địa chỉ DB nên không thể chạy nhầm vào dữ liệu thật. Máy không có Docker thì thêm `--pg-bin <thư mục bin của PostgreSQL 17>`.
+
+## Đã kiểm và chưa kiểm
+
+- Đã chạy ngày 26/12/2026 trên Windows với PostgreSQL 17.12 chạy trực tiếp: migration, quyền hai tài khoản, công bố, sao lưu, khôi phục và bản build standalone.
+- Đã kiểm cú pháp Compose. **Chưa build image và chưa chạy container** vì máy phát triển không có WSL.
+- Workflow `infra-check` chưa chạy trên GitHub.
